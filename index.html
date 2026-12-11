@@ -94,6 +94,8 @@ nav.bottom button.on{color:var(--orange)}
 .wb .a b{color:var(--green)}.wb .a s{color:var(--red)}
 .small{font-size:12px;color:var(--muted)}
 .mini{padding:6px 10px;border-radius:9px;border:2px solid var(--line);font-size:12px;font-weight:700;margin-top:8px;background:var(--card2)}
+.unit{color:var(--orange);font-weight:900;font-size:15px;margin:18px 2px 8px}
+.chip.dim{color:var(--muted);border-style:dashed}
 .snap{text-align:center;color:var(--muted);font-size:12px;padding:20px 0 10px}
 .hide{display:none!important}
 </style>
@@ -131,9 +133,22 @@ nav.bottom button.on{color:var(--orange)}
 <script src="data.js"></script>
 <script>
 (function(){
-var D=window.STUDY_DATA, KEY='studySnap_v1';
+var D=window.STUDY_DATA, KEY='studySnap_v2', OLDKEY='studySnap_v1';
+function defaults(){return{xp:0,days:{},streak:0,lastDay:'',hearts:5,heartDay:'',ans:{},done:{},mastered:{},subj:0}}
+function obj(x){return x&&typeof x==='object'&&!Array.isArray(x)?x:{}}
+function clean(s){var d=defaults();s=obj(s);Object.keys(d).forEach(function(k){if(s[k]===undefined||s[k]===null||typeof s[k]!==typeof d[k])s[k]=d[k]});
+ ['days','ans','done','mastered'].forEach(function(k){s[k]=obj(s[k])});
+ s.subj=Math.floor(+s.subj)||0;if(s.subj<0||s.subj>=D.subjects.length)s.subj=0;s.xp=Math.max(0,+s.xp||0);s.hearts=Math.min(5,Math.max(0,+s.hearts||0));
+ Object.keys(s.done).forEach(function(k){var v=s.done[k];if(!v||typeof v!=='object'||!D.subjects[k.split('-')[0]]){delete s.done[k];return}var p=k.split('-'),c=(D.subjects[p[0]].chapters||[])[p[1]];if(!c||!c.levels[p[2]]||!c.levels[p[2]].qs.length)delete s.done[k]});
+ return s}
+function migrate(old){var s=clean(old);s.done={};
+ // old 关 numbering no longer matches the new 目录: rebuild 「已过」 from answered questions (question ids are unchanged)
+ D.subjects.forEach(function(sb,si){sb.chapters.forEach(function(ch,ci){ch.levels.forEach(function(l,li){if(!l.qs.length)return;var all=true,c=0;l.qs.forEach(function(q){var a=s.ans[q.id];if(!a)all=false;else if(a.ok)c++});if(all)s.done[si+'-'+ci+'-'+li]={c:c,t:l.qs.length}})})});return s}
+function load(){var s=null;try{s=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){s=null}
+ if(s)return clean(s);
+ try{var o=JSON.parse(localStorage.getItem(OLDKEY)||'null');if(o){s=migrate(o);try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){}return s}}catch(e){}
+ return defaults()}
 var S=load();
-function load(){try{var s=JSON.parse(localStorage.getItem(KEY)||'null');if(s)return s}catch(e){}return{xp:0,days:{},streak:0,lastDay:'',hearts:5,heartDay:'',ans:{},done:{},mastered:{},subj:0}}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 function today(){var d=new Date();return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2)}
 function dayDiff(a,b){return Math.round((new Date(b)-new Date(a))/864e5)}
@@ -148,23 +163,27 @@ function lkey(si,ci,li){return si+'-'+ci+'-'+li}
 function tabs(show){var t=document.getElementById('tabs');t.classList.toggle('hide',!show);t.innerHTML=D.subjects.map(function(s,i){return '<button class="tab'+(i===S.subj?' on':'')+'" data-s="'+i+'">'+esc(s.name)+'</button>'}).join('');
  t.querySelectorAll('.tab').forEach(function(b){b.onclick=function(){S.subj=+b.dataset.s;save();cur.ch=null;render()}})}
 function chapterInfo(si,ci){var ch=D.subjects[si].chapters[ci],n=0,done=0,avail=0;ch.levels.forEach(function(l,li){n+=l.qs.length;if(l.qs.length){avail++;if(S.done[lkey(si,ci,li)])done++}});return{n:n,done:done,avail:avail}}
+function kpChips(ch,max){var k=ch.kps||[];if(!k.length)return '<div class="chips"><span class="chip dim">知识点整理中</span></div>';var show=max?k.slice(0,max):k;
+ return '<div class="chips">'+show.map(function(x){return '<span class="chip">'+esc(x)+'</span>'}).join('')+(k.length>show.length?'<span class="chip dim">+'+(k.length-show.length)+' 个</span>':'')+'</div>'}
 function render(){stats();foot.classList.add('hide');document.getElementById('nav').classList.remove('hide');document.getElementById('snap').classList.remove('hide');
  document.querySelectorAll('nav.bottom button').forEach(function(b){b.classList.toggle('on',b.dataset.v===view)});
  if(view==='learn'){cur.ch===null?renderDir():renderLesson()}else if(view==='wrong')renderWrong();else renderMe();window.scrollTo(0,0)}
 function renderDir(){tabs(true);var s=subj(),si=S.subj;
  var h='<h2>'+esc(s.name)+' · 目录</h2><div class="sub">'+esc(D.grade)+' · '+esc(s.textbook)+' · 想学哪一课就点哪一课</div>';
+ h+='<div class="sub">'+esc(s.name)+'已有 '+s.nq+' 题 · 共 '+s.chapters.length+' 课</div>';var lastU=null;
  s.chapters.forEach(function(ch,ci){var inf=chapterInfo(si,ci);var empty=!inf.n;
+  if(ch.unit!==lastU){lastU=ch.unit;h+='<div class="unit">'+esc(ch.unit||'')+'</div>'}
   h+='<button class="lesson'+(empty?' empty':'')+'" data-c="'+ci+'"><div class="row"><div class="lnum">第'+(ci+1)+'<br>课</div><div><div class="ltitle">'+esc(ch.title)+'</div><div class="lmeta">'+(empty?'6 关 · 题目待更新':'6 关 · 已有 '+inf.avail+' 关可闯（'+inf.n+' 题）· 已过 '+inf.done+' 关')+'</div></div></div>'+
-  '<div class="chips">'+ch.kps.map(function(k){return '<span class="chip">'+esc(k)+'</span>'}).join('')+'</div>'+
+  kpChips(ch,8)+
   '<div class="bar"><i style="width:'+Math.round(inf.done/6*100)+'%"></i></div></button>'});
  main.innerHTML=h;main.querySelectorAll('.lesson').forEach(function(b){b.onclick=function(){cur.ch=+b.dataset.c;render()}})}
 function renderLesson(){tabs(false);var si=S.subj,ci=cur.ch,ch=subj().chapters[ci];
- var h='<button class="back" id="bk">&lsaquo; 返回'+esc(subj().name)+'目录</button><h2>第'+(ci+1)+'课 · '+esc(ch.title)+'</h2><div class="sub">每课 6 关，每关 7 题 · 任意一关都能直接进</div><div class="path">';
+ var h='<button class="back" id="bk">&lsaquo; 返回'+esc(subj().name)+'目录</button><div class="small" style="margin-top:12px">'+esc(ch.unit||'')+'</div><h2 style="margin-top:4px">'+esc(ch.title)+'</h2><div class="sub">每课 6 关，每关 7 题 · 任意一关都能直接进</div><div class="path">';
  if(ch.notes.length)h+='<div class="node book"><button class="btn" id="bookBtn">讲解</button><div class="lab">知识点讲解</div><div class="tag">'+ch.notes.length+' 页</div></div>';
  ch.levels.forEach(function(l,li){var n=l.qs.length,d=S.done[lkey(si,ci,li)];var cls=!n?'todo':(d?'done':'');
   var tag=!n?'待更新':(d?'可复习 · '+d.c+'/'+d.t:(n<7?n+' 题（待补满 7 题）':'7 题'));
   h+='<div class="node '+cls+'"><button class="btn" data-l="'+li+'"'+(n?'':' disabled')+'>'+(li+1)+'</button><div class="lab">第 '+(li+1)+' 关</div><div class="tag">'+tag+'</div></div>'});
- h+='</div><div class="box"><h3>本课知识点</h3><div class="chips">'+ch.kps.map(function(k){return '<span class="chip">'+esc(k)+'</span>'}).join('')+'</div></div>';
+ h+='</div><div class="box"><h3>本课知识点'+(ch.kps.length?'（'+ch.kps.length+' 个）':'')+'</h3>'+kpChips(ch,0)+(ch.plan||!ch.kps.length?'':'<p class="small" style="margin-top:8px">先按已有题目列出，完整知识点还在整理</p>')+'</div>';
  h+='<div class="box vlist"><h3>B站讲解</h3>'+ch.videos.map(function(v){return '<a href="'+esc(v.url)+'" target="_blank" rel="noopener">'+esc(v.label)+'<span>点开在 B站观看</span></a>'}).join('')+'</div>';
  main.innerHTML=h;document.getElementById('bk').onclick=function(){cur.ch=null;render()};
  var bb=document.getElementById('bookBtn');if(bb)bb.onclick=function(){renderNotes(ch)};
@@ -217,8 +236,9 @@ function renderMe(){tabs(false);var m=allQ(),tot=Object.keys(m).length,ans=Objec
  var h='<h2>我的</h2><div class="box"><p>年级：'+esc(D.grade)+'</p><p>经验值：'+S.xp+' XP · 连续 '+S.streak+' 天 · 今日爱心 '+S.hearts+'/5</p><p>已答 '+ans+'/'+tot+' 题，答对 '+ok+' 题</p></div>';
  h+='<div class="box"><h3>各科进度</h3>'+D.subjects.map(function(s,si){var d=0,a=0;s.chapters.forEach(function(c,ci){c.levels.forEach(function(l,li){if(l.qs.length){a++;if(S.done[lkey(si,ci,li)])d++}})});return '<p>'+esc(s.name)+'：已过 '+d+'/'+a+' 关'+(a?'':'（待更新）')+'</p>'}).join('')+'</div>';
  h+='<div class="box"><h3>关于快照版</h3><p>这是学习空间的离线快照，题库更新于 '+esc(D.updated)+'。进度只保存在这台设备的浏览器里，换浏览器或清除数据会重置。标「待更新」的关会在之后的版本补上。</p><button class="mini" id="rst">清空本机进度</button></div>';
- main.innerHTML=h;document.getElementById('rst').onclick=function(){if(confirm('确定清空所有进度吗？')){localStorage.removeItem(KEY);S=load();save();render()}}}
+ main.innerHTML=h;document.getElementById('rst').onclick=function(){if(confirm('确定清空所有进度吗？')){localStorage.removeItem(KEY);localStorage.removeItem(OLDKEY);S=defaults();save();render()}}}
 document.querySelectorAll('nav.bottom button').forEach(function(b){b.onclick=function(){view=b.dataset.v;cur.ch=null;render()}});
+(function(){var el=document.getElementById('snap');el.innerHTML='快照版 · 题库更新于 '+esc(D.updated)+'<br>'+D.subjects.map(function(s){return esc(s.name)+' '+s.nq+' 题'}).join(' · ')})();
 render();
 })();
 </script>
